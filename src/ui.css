@@ -86,3 +86,18 @@ body.ready #scene { opacity: 1; }
   .shell .name { display: none; }
   .shell nav { gap: 12px; }
 }
+
+#stage {
+  position: fixed;
+  left: 50%;
+  bottom: max(64px, calc(env(safe-area-inset-bottom) + 56px));
+  transform: translateX(-50%);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: lowercase;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  transition: opacity 0.18s ease;
+  pointer-events: none;
+}
+#stage.swap { opacity: 0; }

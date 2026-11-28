@@ -1,6 +1,9 @@
 import * as THREE from 'three';
-import { PEG } from './config.js';
-import { frontPoint, frontNormal } from './terrain.js';
+import { LAYOUT } from './config.js';
+import { point, normal, toCard } from './terrain.js';
+
+const [PX, PY] = toCard('front', LAYOUT.peg);
+const PEG = { x: PX, y: PY };
 
 function stripeTexture() {
   const cv = document.createElement('canvas');
@@ -55,6 +58,7 @@ export function buildBalloon() {
     new THREE.MeshStandardMaterial({ map: stripeTexture(), roughness: 0.75, metalness: 0, side: THREE.DoubleSide }),
   );
   env.name = 'balloon';
+  env.castShadow = true;
   balloon.add(env);
 
   // basket
@@ -64,6 +68,7 @@ export function buildBalloon() {
   );
   basket.position.y = -0.3;
   basket.name = 'balloon';
+  basket.castShadow = true;
   balloon.add(basket);
   const rim = new THREE.Mesh(new THREE.TorusGeometry(0.087, 0.012, 6, 20), new THREE.MeshLambertMaterial({ color: 0x6e4826 }));
   rim.rotation.x = Math.PI / 2;
@@ -83,33 +88,36 @@ export function buildBalloon() {
   glow.position.y = -0.04;
   balloon.add(glow);
 
-  const scale = 0.62;
+  const scale = 0.3;
   balloon.scale.setScalar(scale);
 
   // tether peg on the meadow
-  const pegPos = frontPoint(PEG.x, PEG.y);
-  const pegN = frontNormal(PEG.x, PEG.y);
-  const peg = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.01, 0.16, 6), new THREE.MeshLambertMaterial({ color: 0x7a5432 }));
+  const pegPos = point('front', PEG.x, PEG.y);
+  const pegN = normal('front', PEG.x, PEG.y);
+  const peg = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.005, 0.08, 6), new THREE.MeshLambertMaterial({ color: 0x7a5432 }));
   peg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pegN);
-  peg.position.copy(pegPos).addScaledVector(pegN, 0.05);
+  peg.position.copy(pegPos).addScaledVector(pegN, 0.025);
   holder.add(peg);
-  const anchor = pegPos.clone().addScaledVector(pegN, 0.11);
+  const anchor = pegPos.clone().addScaledVector(pegN, 0.06);
 
   // rope (rebuilt each frame — cheap)
   const ropeMat = new THREE.MeshLambertMaterial({ color: 0xe9dcc0 });
   let rope = null;
 
   // rest position: above and slightly downwind of the peg (card-local Z-up)
-  const rest = new THREE.Vector3(PEG.x + 0.45, PEG.y + 0.35, pegPos.z + 2.0);
+  const rest = new THREE.Vector3(PEG.x + 0.28, PEG.y + 0.2, pegPos.z + 1.05);
   const basketLocal = new THREE.Vector3(0, -0.36 * scale, 0);
 
   const tmp = new THREE.Vector3();
-  function update(t) {
-    const sx = Math.sin(t * 0.45) * 0.12 + Math.sin(t * 1.1) * 0.03;
-    const sy = Math.cos(t * 0.37) * 0.08;
-    const sz = Math.sin(t * 0.8) * 0.05;
+  function update(t, lift = 1) {
+    holder.visible = lift > 0.001;
+    balloon.scale.setScalar(scale * Math.min(1, lift * 1.6));
+    const alt = 0.06 + (rest.z - pegPos.z - 0.06) * lift;
+    const sx = Math.sin(t * 0.45) * 0.06 + Math.sin(t * 1.1) * 0.015;
+    const sy = Math.cos(t * 0.37) * 0.04;
+    const sz = Math.sin(t * 0.8) * 0.025;
     // position the balloon (rig is rotated so local y = card z)
-    balloon.position.set(rest.x + sx, rest.z + sz, -(rest.y + sy));
+    balloon.position.set(rest.x + sx * lift, pegPos.z + alt + sz * lift, -(rest.y + sy * lift));
     balloon.rotation.z = -sx * 0.6;
     balloon.rotation.x = sy * 0.5;
     // basket in card-local coords
@@ -117,46 +125,14 @@ export function buildBalloon() {
     tmp.copy(basketLocal).applyMatrix4(balloon.matrix);
     const b = new THREE.Vector3(tmp.x, -tmp.z, tmp.y);
     const mid = b.clone().lerp(anchor, 0.5);
-    mid.x += 0.08; mid.z -= 0.06;
+    mid.x += 0.04; mid.z -= 0.03;
     const curve = new THREE.QuadraticBezierCurve3(b, mid, anchor);
     if (rope) { rope.geometry.dispose(); holder.remove(rope); }
-    rope = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.0065, 5, false), ropeMat);
+    rope = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.0032, 5, false), ropeMat);
+    rope.castShadow = true;
     holder.add(rope);
   }
   update(0);
 
   return { group: holder, update, pickables: [env, basket] };
-}
-
-// soft cream clouds drifting near the balloon
-export function buildClouds() {
-  const group = new THREE.Group();
-  const mat = new THREE.MeshLambertMaterial({ color: 0xfbf1e2, emissive: 0x4a3a30, emissiveIntensity: 0.35 });
-  const geo = new THREE.IcosahedronGeometry(1, 3);
-  const defs = [
-    { x: 1.35, y: 1.55, z: 2.05, s: 0.55 },
-    { x: 2.75, y: 0.9, z: 1.75, s: 0.48 },
-    { x: 0.55, y: 2.05, z: 1.6, s: 0.38 },
-  ];
-  const clouds = defs.map((d, ci) => {
-    const c = new THREE.Group();
-    const puffs = [[0, 0, 0, 1], [0.8, -0.1, 0.05, 0.75], [-0.75, -0.15, 0, 0.7], [0.35, 0.1, 0.35, 0.65], [-0.3, 0.05, 0.3, 0.6], [1.35, -0.2, 0, 0.45], [-1.25, -0.25, 0, 0.42]];
-    for (const [x, y, z, s] of puffs) {
-      const m = new THREE.Mesh(geo, mat);
-      m.position.set(x, y * 0.5, z * 0.6 + (ci % 2) * 0.05);
-      m.scale.set(s, s * 0.8, s * 0.62);
-      c.add(m);
-    }
-    c.scale.setScalar(d.s * 0.45);
-    c.position.set(d.x, d.y, d.z);
-    group.add(c);
-    return { c, d };
-  });
-  const update = (t) => {
-    clouds.forEach(({ c, d }, i) => {
-      c.position.x = d.x + Math.sin(t * 0.07 + i * 2) * 0.25;
-      c.position.y = d.y + Math.cos(t * 0.05 + i) * 0.08;
-    });
-  };
-  return { group, update };
 }

@@ -1,174 +1,147 @@
+// LAYER 1 + 2 — a flat card as thin as a real one, and the height map that
+// tells the ground where to rise and dip.
 import * as THREE from 'three';
+import { DataUtils } from 'three';
 import { fbm, smoothstep } from './noise.js';
-import { CARD, POND } from './config.js';
+import { CARD, LAYOUT } from './config.js';
 
 const { W, H, T } = CARD;
 export const HW = W / 2, HH = H / 2, HT = T / 2;
+export const sideSign = (face) => (face === 'front' ? 1 : -1);
 
-// Back-face QR zone in card coordinates (back face is mirrored in x: x = -u)
-export const QR_ZONE = { u0: -3.05, u1: -1.05, v0: -1.7, v1: 0.3 };
+// layout coords ("as seen" uv on that face) -> card x,y
+export function toCard(face, [u, v]) {
+  return [sideSign(face) * (u - 0.5) * W, (v - 0.5) * H];
+}
 
-export function pondR(x, y) {
-  const dx = (x - POND.x) / POND.rx, dy = (y - POND.y) / POND.ry;
+// ── lake ──
+const [LX, LY] = toCard('front', LAYOUT.lake.c);
+const LRX = LAYOUT.lake.r[0] * W, LRY = LAYOUT.lake.r[1] * H;
+export const LAKE = { x: LX, y: LY, rx: LRX, ry: LRY };
+export function lakeR(x, y) {
+  const dx = (x - LX) / LRX, dy = (y - LY) / LRY;
   const a = Math.atan2(dy, dx);
-  const wob = 1 + 0.07 * Math.sin(3 * a + 1.2) + 0.05 * Math.sin(5 * a + 2.1) + 0.03 * Math.sin(8 * a);
-  return Math.sqrt(dx * dx + dy * dy) / wob;
+  const wob = 1 + (fbm(Math.cos(a) * 1.3 + 4.2, Math.sin(a) * 1.3 + 9.1, 2) * 0.5) * 0.5;
+  return Math.hypot(dx, dy) / wob;
+}
+// distance (card units) outside the waterline, 0 inside
+function lakeOut(x, y) {
+  const r = lakeR(x, y);
+  if (r <= 1) return 0;
+  const d = Math.hypot((x - LX), (y - LY));
+  return d * (1 - 1 / r);
 }
 
-function edgeDist(x, y) {
-  return Math.min(HW - Math.abs(x), HH - Math.abs(y));
+// ── relief: two octaves of noise, contrast-stretched into rounded hills and calm hollows ──
+function relief(face, x, y) {
+  const s = face === 'front' ? 0 : 37.7;
+  const a = 0.5 + 0.5 * fbm(x * 0.63 + s, y * 0.63 - s * 0.5, 2);
+  const b = 0.5 + 0.5 * fbm(x * 1.45 + 3.1 + s, y * 1.45 + 7.7, 3);
+  let l = a * 0.72 + b * 0.28;
+  l = Math.min(1, Math.max(0, (l - 0.33) / 0.36));
+  return l * l * (3 - 2 * l);
+}
+const edgeW = (x, y) => smoothstep(0, CARD.edgeFalloff, Math.min(HW - Math.abs(x), HH - Math.abs(y)));
+
+// the QR on the back sits on a flat lawn so it scans
+const [QX, QY] = toCard('back', LAYOUT.qr.c);
+const QS = LAYOUT.qr.side;
+export const QR = { x: QX, y: QY, side: QS };
+function qrFlat(x, y) {
+  const d = Math.max(Math.abs(x - QX), Math.abs(y - QY)) - QS / 2;
+  return smoothstep(0.25, 0.0, d);
 }
 
-function bevel(x, y) {
-  const d = edgeDist(x, y);
-  return -0.16 * (1 - smoothstep(0, 0.38, d)) ** 2;
-}
-
-// Height above the front face plane (z = +HT)
-export function hFront(x, y) {
-  let h = 0.13 * fbm(x * 0.3 + 3.1, y * 0.3 - 1.7, 3) + 0.05 * fbm(x * 1.1, y * 1.1, 2);
-  // fuller hills along the top band where the bushes live
-  h += 0.1 * smoothstep(0.2, 1.4, y) * (0.6 + 0.4 * fbm(x * 0.5, 9.0, 2));
-  // gentle lift under the conifers on the right
-  h += 0.08 * smoothstep(2.2, 3.2, x);
-  // pond hollow
-  const r = pondR(x, y);
-  h -= 0.36 * smoothstep(1.55, 0.75, r);
-  // calmer, flatter lawn under the name
-  h *= 1 - 0.55 * smoothstep(0.9, 0.0, Math.hypot((x + 1.6) / 2.0, (y + 1.0) / 0.9));
-  return h * smoothstep(0.0, 0.35, edgeDist(x, y)) + bevel(x, y);
-}
-
-// Height "outward" from the back face plane (z = -HT), in card x,y
-export function hBack(x, y) {
-  let h = 0.12 * fbm(x * 0.33 - 5.2, y * 0.33 + 2.4, 3) + 0.04 * fbm(x * 1.2 + 7, y * 1.2, 2);
-  h += 0.08 * smoothstep(0.0, 1.5, y);
-  const u = -x;
-  const inQr = u > QR_ZONE.u0 - 0.25 && u < QR_ZONE.u1 + 0.25 && y > QR_ZONE.v0 - 0.25 && y < QR_ZONE.v1 + 0.25;
-  if (inQr) h *= 0.15;
-  return h * smoothstep(0.0, 0.35, edgeDist(x, y)) + bevel(x, y);
-}
-
-// World(card-local) position on the front surface
-export function frontPoint(x, y, out = new THREE.Vector3()) {
-  return out.set(x, y, HT + hFront(x, y));
-}
-export function backPoint(x, y, out = new THREE.Vector3()) {
-  return out.set(x, y, -HT - hBack(x, y));
-}
-
-const E = 0.01;
-export function frontNormal(x, y, out = new THREE.Vector3()) {
-  const dx = (hFront(x + E, y) - hFront(x - E, y)) / (2 * E);
-  const dy = (hFront(x, y + E) - hFront(x, y - E)) / (2 * E);
-  return out.set(-dx, -dy, 1).normalize();
-}
-export function backNormal(x, y, out = new THREE.Vector3()) {
-  const dx = (hBack(x + E, y) - hBack(x - E, y)) / (2 * E);
-  const dy = (hBack(x, y + E) - hBack(x, y - E)) / (2 * E);
-  return out.set(dx, dy, -1).normalize();
-}
-
-// ── baked shade (soft shadows under trees/bushes, darker hollows) ──
-const occluders = { front: [], back: [] };
-// sun comes from upper-left; shadows fall to lower-right on both faces
-export function addOccluder(face, x, y, radius, strength, height) {
-  const sx = face === 'front' ? 0.35 : -0.35;
-  occluders[face].push({ x: x + sx * height, y: y - 0.45 * height, r2: radius * radius, s: strength });
-}
-export function shadeAt(face, x, y) {
-  let s = 1;
-  for (const o of occluders[face]) {
-    const dx = x - o.x, dy = y - o.y;
-    const d2 = dx * dx + dy * dy;
-    if (d2 < o.r2 * 6) s *= 1 - o.s * Math.exp(-d2 / o.r2);
+let lakeLevel = 0;
+{
+  let m = Infinity;
+  for (let i = 0; i < 96; i++) {
+    const a = (i / 96) * Math.PI * 2;
+    const x = LX + Math.cos(a) * LRX * 1.05, y = LY + Math.sin(a) * LRY * 1.05;
+    m = Math.min(m, relief('front', x, y) * edgeW(x, y));
   }
-  const h = face === 'front' ? hFront(x, y) : hBack(x, y);
-  s *= 0.78 + 0.22 * smoothstep(-0.25, 0.12, h);
-  if (face === 'front') {
-    const r = pondR(x, y);
-    s *= 0.8 + 0.2 * smoothstep(1.0, 1.45, r);
+  // perched: never down at the card's own surface, or the water would fight the card for depth
+  lakeLevel = Math.max(0.09, m * CARD.reliefFront - LAYOUT.lake.depth);
+}
+export const LAKE_LEVEL = lakeLevel; // height of the water above the front plane
+
+function frontH(x, y) {
+  let h = relief('front', x, y) * edgeW(x, y) * CARD.reliefFront;
+  const r = lakeR(x, y);
+  if (r <= 1) return lakeLevel - LAYOUT.lake.bed * (1 - smoothstep(0.78, 1, r)) - 0.002;
+  const out = lakeOut(x, y), bank = LAYOUT.lake.bank;
+  if (out < bank) {
+    const slope = lakeLevel + Math.tan(THREE.MathUtils.degToRad(30)) * out;
+    const shore = lakeLevel + 0.04 * out;
+    const c = Math.max(shore, Math.min(h, slope));
+    h = c + (h - c) * smoothstep(bank * 0.6, bank, out);
   }
-  return s;
+  // a broad gentle mound carries the perched lake, so its banks fall away softly
+  const mound = (lakeLevel + 0.02) * (1 - smoothstep(bank * 0.5, bank * 3.2, out)) * edgeW(x, y);
+  return Math.max(h, mound);
+}
+function backH(x, y) {
+  return relief('back', x, y) * edgeW(x, y) * CARD.reliefBack * (1 - 0.9 * qrFlat(x, y));
 }
 
-// ── body mesh (hidden under the grass: dark green, no soil) ──
-export function buildBody() {
-  const step = 0.06;
-  const nx = Math.round(W / step), ny = Math.round(H / step);
-  const pos = [], idx = [];
-  const grid = (fn, flip) => {
-    const base = pos.length / 3;
-    for (let j = 0; j <= ny; j++)
-      for (let i = 0; i <= nx; i++) {
-        const x = -HW + (i / nx) * W, y = -HH + (j / ny) * H;
-        const p = fn(x, y);
-        pos.push(p.x, p.y, p.z);
-      }
-    for (let j = 0; j < ny; j++)
-      for (let i = 0; i < nx; i++) {
-        const a = base + j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1;
-        if (flip) idx.push(a, c, b, b, c, d);
-        else idx.push(a, b, c, b, d, c);
-      }
-    return base;
-  };
-  const fb = grid((x, y) => frontPoint(x, y), false);
-  const bb = grid((x, y) => backPoint(x, y), true);
-  // side strips stitched from the edge vertices
-  const vid = (base, i, j) => base + j * (nx + 1) + i;
-  const strip = (pairs) => {
-    for (let k = 0; k < pairs.length - 1; k++) {
-      const [f0, b0] = pairs[k], [f1, b1] = pairs[k + 1];
-      idx.push(f0, b0, f1, f1, b0, b1);
-    }
-  };
-  const bottom = [], top = [], left = [], right = [];
-  for (let i = 0; i <= nx; i++) {
-    bottom.push([vid(fb, i, 0), vid(bb, i, 0)]);
-    top.push([vid(fb, nx - i, ny), vid(bb, nx - i, ny)]);
-  }
-  for (let j = 0; j <= ny; j++) {
-    right.push([vid(fb, nx, j), vid(bb, nx, j)]);
-    left.push([vid(fb, 0, ny - j), vid(bb, 0, ny - j)]);
-  }
-  strip(bottom); strip(right); strip(top); strip(left);
-
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  const m = new THREE.MeshLambertMaterial({ color: 0x24401a, side: THREE.DoubleSide });
-  const mesh = new THREE.Mesh(g, m);
-  return mesh;
+// ── bake into the height map textures ──
+export const RES_X = 448, RES_Y = 256;
+function bake(fn) {
+  const a = new Float32Array(RES_X * RES_Y);
+  for (let j = 0; j < RES_Y; j++)
+    for (let i = 0; i < RES_X; i++)
+      a[j * RES_X + i] = fn(((i + 0.5) / RES_X - 0.5) * W, ((j + 0.5) / RES_Y - 0.5) * H);
+  return a;
 }
-
-// ── surface sampler used by grass / scattered flowers ──
-// returns {face, x, y, p: Vector3, n: Vector3}
-export function sampleSurface(r, weights = { front: 0.52, back: 0.4, side: 0.08 }) {
-  const t = r();
-  const p = new THREE.Vector3(), n = new THREE.Vector3();
-  if (t < weights.front) {
-    const x = (r() * 2 - 1) * HW, y = (r() * 2 - 1) * HH;
-    return { face: 'front', x, y, p: frontPoint(x, y, p), n: frontNormal(x, y, n) };
-  }
-  if (t < weights.front + weights.back) {
-    const x = (r() * 2 - 1) * HW, y = (r() * 2 - 1) * HH;
-    return { face: 'back', x, y, p: backPoint(x, y, p), n: backNormal(x, y, n) };
-  }
-  // sides: pick by perimeter length
-  const per = 2 * (W + H);
-  let s = r() * per;
-  let x, y, nx = 0, ny = 0;
-  if (s < W) { x = -HW + s; y = -HH; ny = -1; }
-  else if ((s -= W) < W) { x = -HW + s; y = HH; ny = 1; }
-  else if ((s -= W) < H) { x = -HW; y = -HH + s; nx = -1; }
-  else { s -= H; x = HW; y = -HH + s; nx = 1; }
-  const zt = HT + hFront(x, y), zb = -HT - hBack(x, y);
-  const v = r();
-  const z = zb + (zt - zb) * v;
-  // round the normal toward the faces near the rims
-  const nz = v > 0.8 ? (v - 0.8) * 3.5 : v < 0.2 ? -(0.2 - v) * 3.5 : 0;
-  n.set(nx, ny, nz).normalize();
-  return { face: 'side', x, y, p: p.set(x, y, z), n };
+const MAPS = { front: bake(frontH), back: bake(backH) };
+function texture(arr) {
+  const half = new Uint16Array(arr.length);
+  for (let i = 0; i < arr.length; i++) half[i] = DataUtils.toHalfFloat(arr[i]);
+  const t = new THREE.DataTexture(half, RES_X, RES_Y, THREE.RedFormat, THREE.HalfFloatType);
+  t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
 }
+export const heightTex = { front: texture(MAPS.front), back: texture(MAPS.back) };
+
+// CPU lookup that matches the GPU's bilinear sample exactly
+export function height(face, x, y) {
+  const arr = MAPS[face];
+  const fx = (x / W + 0.5) * RES_X - 0.5, fy = (y / H + 0.5) * RES_Y - 0.5;
+  const i0 = Math.max(0, Math.min(RES_X - 1, Math.floor(fx))), j0 = Math.max(0, Math.min(RES_Y - 1, Math.floor(fy)));
+  const i1 = Math.min(RES_X - 1, i0 + 1), j1 = Math.min(RES_Y - 1, j0 + 1);
+  const tx = Math.min(1, Math.max(0, fx - i0)), ty = Math.min(1, Math.max(0, fy - j0));
+  const a = arr[j0 * RES_X + i0], b = arr[j0 * RES_X + i1], c = arr[j1 * RES_X + i0], d = arr[j1 * RES_X + i1];
+  return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
+}
+export function point(face, x, y, out = new THREE.Vector3()) {
+  return out.set(x, y, sideSign(face) * (HT + height(face, x, y)));
+}
+export function normal(face, x, y, out = new THREE.Vector3()) {
+  const e = 0.01;
+  const gx = (height(face, x + e, y) - height(face, x - e, y)) / (2 * e);
+  const gy = (height(face, x, y + e) - height(face, x, y - e)) / (2 * e);
+  return out.set(-gx, -gy, sideSign(face)).normalize();
+}
+export const inLake = (x, y, pad = 0) => lakeR(x, y) < 1 + pad;
+export const nearLake = (x, y, dist) => lakeR(x, y) <= 1 || lakeOut(x, y) < dist;
+export const edgeDist = (x, y) => Math.min(HW - Math.abs(x), HH - Math.abs(y));
+
+// ── GLSL: the same height map, read in any vertex shader ──
+export const TERRAIN_GLSL = /* glsl */ `
+uniform sampler2D uHeight;
+uniform float uRise;
+uniform float uSide;
+const vec2 CARD = vec2(${W.toFixed(4)}, ${H.toFixed(4)});
+const float HALF_T = ${HT.toFixed(5)};
+float terrainH(vec2 xy) { return texture(uHeight, xy / CARD + 0.5).r * uRise; }
+vec3 terrainPos(vec2 xy) { return vec3(xy, uSide * (HALF_T + terrainH(xy))); }
+vec3 terrainNormal(vec2 xy) {
+  float e = 0.012;
+  float gx = (terrainH(xy + vec2(e, 0.0)) - terrainH(xy - vec2(e, 0.0))) / (2.0 * e);
+  float gy = (terrainH(xy + vec2(0.0, e)) - terrainH(xy - vec2(0.0, e))) / (2.0 * e);
+  return normalize(vec3(-gx, -gy, uSide));
+}
+`;
+export const rise = { value: 0 };
+export const terrainUniforms = (face) => ({ uHeight: { value: heightTex[face] }, uRise: rise, uSide: { value: sideSign(face) } });

@@ -101,3 +101,4 @@ body.ready #scene { opacity: 1; }
   pointer-events: none;
 }
 #stage.swap { opacity: 0; }
+.shell button.on { opacity: 1; text-decoration: underline; text-underline-offset: 4px; }

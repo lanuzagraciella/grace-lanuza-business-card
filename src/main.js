@@ -4,7 +4,7 @@ import '@fontsource/hanken-grotesk/500.css';
 import './ui.css';
 import { CONFIG, CARD, COUNTS, LOOK, MOBILE } from './config.js';
 import { smoothstep } from './noise.js';
-import { rise, HT, nearLake } from './terrain.js';
+import { rise, HT, nearLake, height as heightAt } from './terrain.js';
 import { lightUniforms, SunShadow, buildContactMap, castsShadow } from './light.js';
 import { buildTurf, buildGroundCaster, buildBlades, growth } from './grass.js';
 import { buildForests, foliageGrowth } from './vegetation.js';
@@ -28,7 +28,7 @@ renderer.toneMappingExposure = 1.18;
 document.body.style.background = LOOK.background;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.05, 60);
+const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.004, 60);
 const root = new THREE.Group();     // the slow breathing bob
 const card = new THREE.Group();     // what the viewer turns
 root.add(card);
@@ -66,7 +66,7 @@ async function build() {
   const fawn = buildFawn(flowerGrowth);
   {
     const X = -fawn.x, Y = fawn.y, R = fawn.r;
-    masks.back.push({ test: (x, y) => Math.hypot(x - X, y - Y) < R, box: [X - R, Y - R, X + R, Y + R], pad: 0.04, len: 0.42, around: 0.7 });
+    masks.back.push({ test: (x, y) => Math.hypot(x - X, y - Y) < R, box: [X - R, Y - R, X + R, Y + R], pad: 0.04, len: 0.95 });
   }
   const forests = buildForests(avoid);
   scatterWild(flowers, avoid, forests.plants);
@@ -95,7 +95,7 @@ async function build() {
       if (X < m.box[0] - 0.1 || X > m.box[2] + 0.1 || y < m.box[1] - 0.1 || y > m.box[3] + 0.1) continue;
       if (m.cap) { z.len = Math.min(z.len, 0.32); z.wind = 0.25; continue; }
       if (m.test(X, y)) z.len = Math.min(z.len, m.len);
-      else if (m.around && X > m.box[0] && X < m.box[2] && y > m.box[1] && y < m.box[3]) z.len = Math.min(z.len, m.around);
+      else if (m.around && X > m.box[0] - 0.06 && X < m.box[2] + 0.06 && y > m.box[1] - 0.06 && y < m.box[3] + 0.06) z.len = Math.min(z.len, m.around);
     }
     const pd = plantDist(face, x, y);
     if (pd < 1) { z.len *= 0.3; z.dim = 0.85; }
@@ -217,7 +217,12 @@ canvas.addEventListener('pointermove', (e) => {
   if (!prev) { hover(e); return; }
   const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
   prev.x = e.clientX; prev.y = e.clientY;
-  if (pointers.size === 2) { const [a, b] = [...pointers.values()]; zoom = THREE.MathUtils.clamp(zoom0 * pinch0 / Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), 0.3, 1.3); return; }
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, THREE.MathUtils.clamp(zoom0 * pinch0 / Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), ZMIN, 1.3));
+    return;
+  }
+  if (closeUp) exitCloseUp();
   moved += Math.abs(dx) + Math.abs(dy);
   rotateBy(dx, dy);
   idle = 0;
@@ -230,7 +235,79 @@ const end = (e) => {
 };
 canvas.addEventListener('pointerup', end);
 canvas.addEventListener('pointercancel', end);
-canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoom = THREE.MathUtils.clamp(zoom * Math.exp(e.deltaY * 0.0012), 0.3, 1.3); idle = 0; hideHint(); }, { passive: false });
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  if (closeUp) exitCloseUp();
+  zoomAt(e.clientX, e.clientY, THREE.MathUtils.clamp(zoom * Math.exp(e.deltaY * 0.0015), ZMIN, 1.3));
+  idle = 0; hideHint();
+}, { passive: false });
+
+// ─── zooming in homes in on whatever is under the pointer, right down to the blades ───
+const ZMIN = 0.05;
+const focusLocal = new THREE.Vector3();      // the card point the camera looks at
+const focusWorld = new THREE.Vector3();
+const planeHit = new THREE.Vector3();
+function zoomAt(px, py, z) {
+  const z0 = zoom;
+  zoom = z;
+  ndc.set((px / innerWidth) * 2 - 1, -(py / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  // where the pointer meets the card's face plane
+  const nrm = new THREE.Vector3(0, 0, 1).applyQuaternion(card.getWorldQuaternion(new THREE.Quaternion()));
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(nrm, card.getWorldPosition(new THREE.Vector3()));
+  if (!ray.ray.intersectPlane(plane, planeHit)) return;
+  const local = card.worldToLocal(planeHit.clone());
+  local.x = THREE.MathUtils.clamp(local.x, -CARD.W / 2, CARD.W / 2);
+  local.y = THREE.MathUtils.clamp(local.y, -CARD.H / 2, CARD.H / 2);
+  if (z < z0) focusLocal.lerp(local, 1 - z / z0);
+  else focusLocal.multiplyScalar(Math.max(0, 1 - (z - z0) / Math.max(1e-3, 1 - z0)));
+}
+
+// ─── close-up views: the camera flies down to stand in the meadow ───
+// each view looks at a point (card x,y + height `look`), from `dist` away at compass `az` and `elev` degrees up
+const CLOSEUPS = [
+  { name: 'the name in flowers', face: 'front', to: [-0.8, -0.5], look: 0.03, az: -115, elev: 30, dist: 1.05 },
+  { name: 'lake shore', face: 'front', to: [0.56, -0.1], look: 0.0, az: -110, elev: 34, dist: 1.0 },
+  { name: 'forest edge', face: 'front', to: [0.95, 0.38], look: 0.22, az: -135, elev: 18, dist: 1.25 },
+  { name: 'the stag', face: 'back', to: [-0.35, 0.44], look: 0.2, az: 215, elev: 14, dist: 1.0 },
+];
+let closeUp = null, cuIndex = -1;
+const cuFrom = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
+const cuTo = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
+function cardPoint(face, [x, y], h) {
+  const s = face === 'front' ? 1 : -1;
+  return new THREE.Vector3(x, y, s * (CARD.T / 2 + heightAt(face, x, y) + h));
+}
+function nextCloseUp() {
+  cuIndex = (cuIndex + 1) % CLOSEUPS.length;
+  const v = CLOSEUPS[cuIndex];
+  target = v.face === 'front' ? FRONT_Q : BACK_Q;
+  // start the flight from wherever the camera is now (in card space)
+  cuFrom.pos.copy(card.worldToLocal(camera.position.clone()));
+  cuFrom.look.copy(card.worldToLocal(focusWorld.clone()));
+  cuTo.look.copy(cardPoint(v.face, v.to, v.look));
+  const a = THREE.MathUtils.degToRad(v.az), e = THREE.MathUtils.degToRad(v.elev), sgn = v.face === 'front' ? 1 : -1;
+  cuTo.pos.copy(cuTo.look).add(new THREE.Vector3(Math.cos(a) * Math.cos(e), Math.sin(a) * Math.cos(e), sgn * Math.sin(e)).multiplyScalar(v.dist));
+  // never land inside the grass: keep the eye a little above the blade tops (and the ground along the way)
+  let clear = 0;
+  for (let i = 1; i <= 8; i++) {
+    const p = cuTo.look.clone().lerp(cuTo.pos, 0.55 + 0.45 * (i / 8));
+    clear = Math.max(clear, CARD.T / 2 + heightAt(v.face, p.x, p.y) + 0.3 - sgn * p.z);
+  }
+  cuTo.pos.z += sgn * Math.max(0, clear);
+  closeUp = { v, t: 0 };
+  idle = 99;
+  stageEl.textContent = v.name;
+  document.getElementById('closeup').classList.add('on');
+  hideHint();
+}
+function exitCloseUp() {
+  closeUp = null;
+  stageEl.textContent = '';
+  document.getElementById('closeup').classList.remove('on');
+  zoom = 1; focusLocal.set(0, 0, 0);
+}
+document.getElementById('closeup').addEventListener('click', nextCloseUp);
 
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 const pick = (e, objs) => { ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera); return ray.intersectObjects(objs, false)[0]; };
@@ -244,7 +321,7 @@ function hover(e) {
   if (!balloon) return;
   canvas.style.cursor = (facingBack() && pick(e, hitTargets)) || pick(e, balloon.pickables) ? 'pointer' : 'grab';
 }
-function flip() { target = facingBack() ? FRONT_Q : BACK_Q; idle = 99; hideHint(); }
+function flip() { if (closeUp) exitCloseUp(); zoom = 1; focusLocal.set(0, 0, 0); target = facingBack() ? FRONT_Q : BACK_Q; idle = 99; hideHint(); }
 document.getElementById('flip').addEventListener('click', flip);
 addEventListener('keydown', (e) => { if (e.key === 'f' || e.key === ' ') flip(); });
 const hint = document.getElementById('hint');
@@ -274,8 +351,30 @@ function frame() {
   root.position.y = Math.sin((t / 4.2) * Math.PI * 2) * 0.035;
   root.rotation.x = THREE.MathUtils.degToRad(3.5) * Math.sin((t / 6.1) * Math.PI * 2) * 0.3;
   root.rotation.z = THREE.MathUtils.degToRad(1.6) * Math.sin((t / 7.3) * Math.PI * 2) * 0.3;
-  camera.position.set(0, 0, camera.userData.fit * zoom);
-  camera.lookAt(0, 0, 0);
+  if (closeUp) {
+    // keep the card squared to the chosen face and fly the camera down into the meadow
+    card.quaternion.slerp(target, 1 - Math.pow(0.02, dt));
+    closeUp.t = Math.min(1, closeUp.t + dt / 1.8);
+    const k = closeUp.t * closeUp.t * (3 - 2 * closeUp.t);
+    const drift = new THREE.Vector3(Math.sin(t * 0.21) * 0.02, Math.cos(t * 0.17) * 0.015, 0);
+    const pos = cuFrom.pos.clone().lerp(cuTo.pos, k).add(drift.multiplyScalar(k));
+    // arc the flight up a little so it doesn't skim through trees
+    pos.z += Math.sign(cuTo.pos.z || 1) * Math.sin(Math.PI * k) * 0.6 * (1 - k * 0.3);
+    const look = cuFrom.look.clone().lerp(cuTo.look, k);
+    scene.updateMatrixWorld();
+    camera.position.copy(card.localToWorld(pos));
+    camera.up.copy(new THREE.Vector3(0, 0, Math.sign(cuTo.pos.z || 1)).applyQuaternion(card.getWorldQuaternion(new THREE.Quaternion())))
+      .lerp(new THREE.Vector3(0, 1, 0), 1 - k).normalize();
+    focusWorld.copy(card.localToWorld(look));
+    camera.lookAt(focusWorld);
+  } else {
+    scene.updateMatrixWorld();
+    focusWorld.copy(card.localToWorld(focusLocal.clone()));
+    // ease the look point back to the middle as the camera pulls out
+    camera.up.set(0, 1, 0);
+    camera.position.copy(focusWorld).add(new THREE.Vector3(0, 0, camera.userData.fit * zoom));
+    camera.lookAt(focusWorld);
+  }
 
   scene.updateMatrixWorld();
   camCard.copy(camera.position);
@@ -321,6 +420,7 @@ build().then(() => {
   if (params.has('edge')) { card.quaternion.setFromEuler(new THREE.Euler(-1.2, 0.9, 0.7)); idle = -1e9; }
   if (params.has('t')) { introT = +params.get('t'); idle = -1e9; }
   if (params.has('zoom')) zoom = +params.get('zoom');
+  if (params.has('cu')) { cuIndex = +params.get('cu') - 2; nextCloseUp(); closeUp.t = 1; }
   for (const k of (params.get('hide') || '').split(',')) if (stages[k]) stages[k].visible = false, stages[k].userData.forceHide = true;
 }).catch((e) => { console.error(e); document.getElementById('loader').textContent = 'could not grow the meadow: ' + e.message; });
 requestAnimationFrame(frame);

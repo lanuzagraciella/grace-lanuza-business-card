@@ -32,6 +32,34 @@ function stripeTexture() {
   return tex;
 }
 
+// a woven wicker basket: horizontal weavers over and under upright stakes
+function wickerTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 128;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#5b3c1e'; ctx.fillRect(0, 0, 256, 128);
+  const rows = 12, cols = 24, rh = 128 / rows, cw = 256 / cols;
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < cols; i++) {
+      const over = (i + j) % 2 === 0;
+      const g = ctx.createLinearGradient(0, j * rh, 0, (j + 1) * rh);
+      const base = over ? [196, 150, 96] : [150, 108, 62];
+      g.addColorStop(0, `rgb(${base.map((v) => v * 0.7).join(',')})`);
+      g.addColorStop(0.45, `rgb(${base.join(',')})`);
+      g.addColorStop(1, `rgb(${base.map((v) => v * 0.6).join(',')})`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.roundRect(i * cw + 0.5, j * rh + 1, cw - 1, rh - 2, rh * 0.45);
+      ctx.fill();
+    }
+  // rim bands top and bottom
+  ctx.fillStyle = '#4a2f17'; ctx.fillRect(0, 0, 256, 6); ctx.fillRect(0, 122, 256, 6);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  return t;
+}
+
 function envelope() {
   const prof = [
     [0.075, 0.0], [0.11, 0.08], [0.22, 0.24], [0.37, 0.44], [0.47, 0.64], [0.515, 0.84],
@@ -63,22 +91,22 @@ export function buildBalloon() {
 
   // basket
   const basket = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.085, 0.07, 0.11, 14),
-    new THREE.MeshLambertMaterial({ color: 0x9a6c3c }),
+    new THREE.CylinderGeometry(0.115, 0.095, 0.16, 16),
+    new THREE.MeshStandardMaterial({ map: wickerTexture(), roughness: 0.9 }),
   );
-  basket.position.y = -0.3;
+  basket.position.y = -0.32;
   basket.name = 'balloon';
   basket.castShadow = true;
   balloon.add(basket);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.087, 0.012, 6, 20), new THREE.MeshLambertMaterial({ color: 0x6e4826 }));
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.117, 0.014, 6, 24), new THREE.MeshLambertMaterial({ color: 0x6e4826 }));
   rim.rotation.x = Math.PI / 2;
-  rim.position.y = -0.245;
+  rim.position.y = -0.24;
   balloon.add(rim);
   // suspension lines
   const lines = [];
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
-    lines.push(Math.cos(a) * 0.08, 0.02, Math.sin(a) * 0.08, Math.cos(a) * 0.075, -0.245, Math.sin(a) * 0.075);
+    lines.push(Math.cos(a) * 0.08, 0.02, Math.sin(a) * 0.08, Math.cos(a) * 0.105, -0.24, Math.sin(a) * 0.105);
   }
   const lg = new THREE.BufferGeometry();
   lg.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
@@ -88,7 +116,7 @@ export function buildBalloon() {
   glow.position.y = -0.04;
   balloon.add(glow);
 
-  const scale = 0.3;
+  const scale = 0.46;
   balloon.scale.setScalar(scale);
 
   // tether peg on the meadow
@@ -105,8 +133,8 @@ export function buildBalloon() {
   let rope = null;
 
   // rest position: above and slightly downwind of the peg (card-local Z-up)
-  const rest = new THREE.Vector3(PEG.x + 0.28, PEG.y + 0.2, pegPos.z + 1.05);
-  const basketLocal = new THREE.Vector3(0, -0.36 * scale, 0);
+  const rest = new THREE.Vector3(PEG.x + 0.3, PEG.y + 0.15, pegPos.z + 1.0);
+  const basketLocal = new THREE.Vector3(0, -0.4 * scale, 0);
 
   const tmp = new THREE.Vector3();
   function update(t, lift = 1) {

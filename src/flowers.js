@@ -301,7 +301,7 @@ export async function buildFlowers() {
     ctx.translate(t.PW / 2, t.PH * 0.52); ctx.rotate(-0.06);
     ctx.strokeText(CONFIG.name, 0, 0); ctx.fillText(CONFIG.name, 0, 0);
   });
-  masks.front.push({ test: (x, y) => nameMask.test(x, y), box: nameMask.box, pad: 0.06, len: 0.18, around: 0.5 });
+  masks.front.push({ test: (x, y) => nameMask.test(x, y), box: nameMask.box, pad: 0.06, len: 0.12, around: 0.3 });
   fill('front', nameMask, 0.016 / Math.sqrt(DETAIL > 0.6 ? 1 : 0.8), 0.35,
     { mix: { yellow: 0.19, purple: 0.18, blue: 0.15, pink: 0.08, white: 0.4 }, headScale: 1.0, hScale: 1.05, lean: 6 });
 

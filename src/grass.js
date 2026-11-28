@@ -249,6 +249,7 @@ export function buildBlades(face, count, zone, { short = false, seed = 9 } = {})
     if (face === 'front' && inLake(x, y, 0.02)) continue;
     const z = zone(face, x, y);
     if (z.skip) continue;
+    if (z.thin && r() < z.thin) continue;
     // patchy density: thinner in places, like a real meadow
     const patch = 0.5 + 0.5 * fbm(x * 1.1 + (face === 'front' ? 0 : 50), y * 1.1, 2);
     if (r() > Math.max(0.5, 0.55 + 0.9 * (patch - 0.5))) continue;

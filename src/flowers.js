@@ -22,6 +22,9 @@ export async function loadFonts() {
 }
 
 // ── masks drawn on a canvas, in "as seen" card units (x right, y up) ──
+const SOFT_REACH = 0.14;   // how far the trimmed lawn reaches past the flowers
+const trimLen = (soft, low) => low + (1 - low) * (1 - smoothstep(0.04, 0.75, soft));
+
 function canvasMask(cx, cy, w, h, ppu, draw) {
   const PW = Math.round(w * ppu), PH = Math.round(h * ppu);
   const cv = document.createElement('canvas');
@@ -35,7 +38,20 @@ function canvasMask(cx, cy, w, h, ppu, draw) {
     const i = Math.floor(px(x)), j = Math.floor(py(y));
     return i >= 0 && j >= 0 && i < PW && j < PH && data[(j * PW + i) * 4 + 3] > 110;
   };
-  return { test, box: [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2] };
+  // a blurred copy, reaching a little past the shape: how close (0..1) a point is to it
+  const M = Math.round(SOFT_REACH * ppu);
+  const sc = document.createElement('canvas');
+  sc.width = PW + 2 * M; sc.height = PH + 2 * M;
+  const sctx = sc.getContext('2d', { willReadFrequently: true });
+  sctx.filter = `blur(${Math.round(M * 0.45)}px)`;
+  sctx.drawImage(cv, M, M);
+  const sdata = sctx.getImageData(0, 0, sc.width, sc.height).data;
+  const soft = (x, y) => {
+    const i = Math.floor(px(x)) + M, j = Math.floor(py(y)) + M;
+    if (i < 0 || j < 0 || i >= sc.width || j >= sc.height) return 0;
+    return Math.min(1, sdata[(j * sc.width + i) * 4 + 3] / 255 * 2.2);
+  };
+  return { test, soft, box: [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2] };
 }
 const seenToCard = (face, X) => sideSign(face) * X;
 const uvToSeen = ([u, v]) => [(u - 0.5) * CARD.W, (v - 0.5) * CARD.H];
@@ -301,7 +317,7 @@ export async function buildFlowers() {
     ctx.translate(t.PW / 2, t.PH * 0.52); ctx.rotate(-0.06);
     ctx.strokeText(CONFIG.name, 0, 0); ctx.fillText(CONFIG.name, 0, 0);
   });
-  masks.front.push({ test: (x, y) => nameMask.test(x, y), box: nameMask.box, pad: 0.06, len: 0.12, around: 0.3 });
+  masks.front.push({ test: nameMask.test, box: nameMask.box, pad: 0.06, reach: SOFT_REACH, lenAt: (x, y) => trimLen(nameMask.soft(x, y), 0.14), softAt: nameMask.soft });
   fill('front', nameMask, 0.016 / Math.sqrt(DETAIL > 0.6 ? 1 : 0.8), 0.35,
     { mix: { yellow: 0.19, purple: 0.18, blue: 0.15, pink: 0.08, white: 0.4 }, headScale: 1.0, hScale: 1.05, lean: 6 });
 
@@ -376,7 +392,7 @@ export async function buildFlowers() {
       ctx.translate(t.PW / 2, t.PH / 2);
       drawIcon[ic.key](ctx, t, ICON * t.ppu);
     });
-    masks.back.push({ test: mask.test, box: mask.box, pad: 0.08, len: 0.2, around: 0.5 });
+    masks.back.push({ test: mask.test, box: mask.box, pad: 0.08, reach: SOFT_REACH, lenAt: (x, y) => trimLen(mask.soft(x, y), 0.22), softAt: mask.soft });
     fill('back', mask, 0.0082 * 1.25, 0.35, { mix: { white: 0.62, yellow: 0.14, pink: 0.12, purple: 0.12 }, headScale: 0.55, hScale: 0.75, kind: 'daisy' });
     hits.push({ key: ic.key, face: 'back', x: seenToCard('back', X), y: Y, w: ICON * 1.25, h: ICON * 1.25 });
   }

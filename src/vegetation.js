@@ -323,7 +323,7 @@ function cardMatrix(o, ax, ay) {
 
 export function buildForests(avoid) {
   const r = rng(5);
-  const needles = [], leaves = [], trunks = [], spots = [], plants = [];
+  const needles = [], leaves = [], trunks = [], spots = [], plants = [], conifers = [];
   const stiff = { conifer: 30, broadleaf: 20, shrub: 8 };
 
   // frame for a plant standing on a face: "up" is straight out of that face
@@ -380,6 +380,7 @@ export function buildForests(avoid) {
     }
     spots.push({ face, x, y, r: cr * 1.1, k: 0.9 });
     plants.push({ face, x, y, r: cr });
+    conifers.push({ face, x, y, base: F.base.clone(), up: F.up.clone(), h, cr });
   }
 
   function leafy(face, x, y, h, crown, { shrub = false, cards } = {}) {
@@ -474,5 +475,5 @@ export function buildForests(avoid) {
   const leafMesh = foliageMesh(leaves, leafTexture(), 4, { light: LOOK.leaf, tip: LOOK.leafTip }, { flutter: 0.004, body: 1 });
   const trunkM = trunkMesh(trunks);
   group.add(needleMesh, leafMesh, trunkM);
-  return { group, casters: [needleMesh, leafMesh, trunkM], spots, plants, counts: { needles: needles.length, leaves: leaves.length, trunks: trunks.length } };
+  return { group, casters: [needleMesh, leafMesh, trunkM], spots, plants, conifers, counts: { needles: needles.length, leaves: leaves.length, trunks: trunks.length } };
 }

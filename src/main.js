@@ -13,6 +13,9 @@ import { buildLake } from './lake.js';
 import { buildBalloon } from './balloon.js';
 import { buildClouds } from './clouds.js';
 import { buildFawn } from './deer.js';
+import { buildKoi } from './koi.js';
+import { buildSquirrel } from './squirrel.js';
+import { LAKE } from './terrain.js';
 
 const params = new URLSearchParams(location.search);
 for (const [id, key] of [['l-ig', 'instagram'], ['l-web', 'website'], ['l-in', 'linkedin']]) document.getElementById(id).href = CONFIG.links[key];
@@ -41,7 +44,7 @@ card.add(sunLight, sunLight.target);
 
 const shadow = new SunShadow(renderer);
 const stages = {};
-let lake, balloon, clouds;
+let lake, balloon, clouds, squirrel;
 const hitTargets = [];
 const reflectHide = [];
 
@@ -92,10 +95,17 @@ async function build() {
     const X = face === 'front' ? x : -x;
     const z = { len: 1, cast: 0, dim: 1, wind: 1 };
     for (const m of masks[face]) {
-      if (X < m.box[0] - 0.1 || X > m.box[2] + 0.1 || y < m.box[1] - 0.1 || y > m.box[3] + 0.1) continue;
+      const reach = Math.max(0.1, m.reach ?? 0);
+      if (X < m.box[0] - reach || X > m.box[2] + reach || y < m.box[1] - reach || y > m.box[3] + reach) continue;
       if (m.cap) { z.len = Math.min(z.len, 0.32); z.wind = 0.25; continue; }
+      if (m.lenAt) {
+        // trimmed lawn that follows the letters and grows back gradually: no box
+        z.len = Math.min(z.len, m.lenAt(X, y));
+        const s = m.softAt(X, y);
+        z.thin = Math.max(z.thin ?? 0, 0.35 * s * (1 - s) * 4 * 0.5);
+        continue;
+      }
       if (m.test(X, y)) z.len = Math.min(z.len, m.len);
-      else if (m.around && X > m.box[0] - 0.06 && X < m.box[2] + 0.06 && y > m.box[1] - 0.06 && y < m.box[3] + 0.06) z.len = Math.min(z.len, m.around);
     }
     const pd = plantDist(face, x, y);
     if (pd < 1) { z.len *= 0.3; z.dim = 0.85; }
@@ -126,6 +136,27 @@ async function build() {
   card.add(forests.group);
   lake = buildLake(renderer, { hideInReflection: reflectHide });
   card.add(lake);
+  // a red squirrel on a tall conifer at the edge of the big wood, looking out over the lake
+  {
+    const cands = forests.conifers.filter((c) => c.face === 'front' && c.x > 0.3 && c.h > 0.5);
+    const pick = (cands.length ? cands : forests.conifers.filter((c) => c.face === 'front'))
+      .sort((a, b) => Math.hypot(a.x - LAKE.x, a.y - LAKE.y) - Math.hypot(b.x - LAKE.x, b.y - LAKE.y))[0];
+    if (pick) {
+      squirrel = buildSquirrel(pick, [LAKE.x, LAKE.y]);
+      card.add(squirrel.mesh);
+      castsShadow(squirrel.mesh, shadow);
+      const fe = CLOSEUPS.find((v) => v.name === 'forest edge');
+      // look straight at the squirrel's seat, from out over the lake
+      const seat = squirrel.seat;
+      fe.to = [seat.x, seat.y];
+      fe.look = seat.z - (CARD.T / 2 + heightAt('front', seat.x, seat.y)) + 0.015;
+      fe.az = THREE.MathUtils.radToDeg(Math.atan2(LAKE.y - pick.y, LAKE.x - pick.x)) - 25;
+      fe.elev = 8; fe.dist = 0.24; fe.noClear = true;
+    }
+  }
+  const koi = buildKoi();
+  lake.add(koi);
+  reflectHide.push(koi);
 
   // 5 — the balloon and the clouds
   balloon = buildBalloon();
@@ -294,7 +325,7 @@ function nextCloseUp() {
     const p = cuTo.look.clone().lerp(cuTo.pos, 0.55 + 0.45 * (i / 8));
     clear = Math.max(clear, CARD.T / 2 + heightAt(v.face, p.x, p.y) + 0.3 - sgn * p.z);
   }
-  cuTo.pos.z += sgn * Math.max(0, clear);
+  if (!v.noClear) cuTo.pos.z += sgn * Math.max(0, clear);
   closeUp = { v, t: 0 };
   idle = 99;
   stageEl.textContent = v.name;
@@ -383,6 +414,7 @@ function frame() {
   lightUniforms.uTime.value = t;
   balloon?.update(t, ready ? ease('balloon', introT) : 0);
   clouds?.update(t, ready ? ease('clouds', introT) : 0);
+  squirrel?.update(t, ready ? ease('forests', introT) : 0);
   if (lake) lake.visible = rise.value > 0.98;
 
   // the sun shines on whichever face you're looking at; it swings over as the card turns

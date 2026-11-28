@@ -16,7 +16,7 @@ const forced = parseFloat(new URLSearchParams(location.search).get('detail'));
 export const DETAIL = Number.isFinite(forced) ? forced : mobile ? 0.45 : 1;
 
 // A real card: 3.5 × 2, and about as thick as one
-export const CARD = { W: 3.5, H: 2, T: 0.006, reliefFront: 0.55, reliefBack: 0.4, edgeFalloff: 0.3 };
+export const CARD = { W: 3.5, H: 2, T: 0.006, reliefFront: 0.34, reliefBack: 0.3, edgeFalloff: 0.3 };
 
 // Positions are in "as seen" card UV (0..1 across, 0..1 up) for whichever face they're on
 export const LAYOUT = {

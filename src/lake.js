@@ -195,7 +195,7 @@ export function buildLake(renderer, { hideInReflection = [] } = {}) {
   };
   const lilies = new THREE.Group();
   lilies.position.set(LAKE.x, LAKE.y, level);
-  lilies.add(lilyMesh(padGeo, pads, (it) => it.c, () => 0.0015));
+  lilies.add(lilyMesh(padGeo, pads, (it) => it.c, () => 0.005));   // above the koi
   // cupped pink-white flowers: two rings of pointed petals
   const petalGeo = new THREE.BufferGeometry();
   petalGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.35, 0.18, 0.18, 1, 0, 0.38, 0.35, -0.18, 0.18], 3));
@@ -207,7 +207,7 @@ export function buildLake(renderer, { hideInReflection = [] } = {}) {
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, a)).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -(ring ? 0.9 : 0.35)));
     petalItems.push({ x: p.x, y: p.y, s: p.s * (ring ? 0.75 : 1), q, ring });
   }
-  if (petalItems.length) lilies.add(lilyMesh(petalGeo, petalItems, (it) => new THREE.Color(it.ring ? '#fbe6ec' : '#f1b3c5'), (it) => 0.004 + it.ring * 0.003));
+  if (petalItems.length) lilies.add(lilyMesh(petalGeo, petalItems, (it) => new THREE.Color(it.ring ? '#fbe6ec' : '#f1b3c5'), (it) => 0.0075 + it.ring * 0.003));
   group.add(lilies);
   group.userData.mirror = mirror;
   return group;

@@ -35,10 +35,11 @@ function lakeOut(x, y) {
 // ── relief: two octaves of noise, contrast-stretched into rounded hills and calm hollows ──
 function relief(face, x, y) {
   const s = face === 'front' ? 0 : 37.7;
-  const a = 0.5 + 0.5 * fbm(x * 0.63 + s, y * 0.63 - s * 0.5, 2);
-  const b = 0.5 + 0.5 * fbm(x * 1.45 + 3.1 + s, y * 1.45 + 7.7, 3);
-  let l = a * 0.72 + b * 0.28;
-  l = Math.min(1, Math.max(0, (l - 0.33) / 0.36));
+  // a few broad swells rather than many bumps
+  const a = 0.5 + 0.5 * fbm(x * 0.45 + s, y * 0.45 - s * 0.5, 2);
+  const b = 0.5 + 0.5 * fbm(x * 1.3 + 3.1 + s, y * 1.3 + 7.7, 3);
+  let l = a * 0.8 + b * 0.2;
+  l = Math.min(1, Math.max(0, (l - 0.3) / 0.5));
   return l * l * (3 - 2 * l);
 }
 const edgeW = (x, y) => smoothstep(0, CARD.edgeFalloff, Math.min(HW - Math.abs(x), HH - Math.abs(y)));
@@ -61,7 +62,7 @@ let lakeLevel = 0;
     m = Math.min(m, relief('front', x, y) * edgeW(x, y));
   }
   // perched: never down at the card's own surface, or the water would fight the card for depth
-  lakeLevel = Math.max(0.09, m * CARD.reliefFront - LAYOUT.lake.depth);
+  lakeLevel = Math.max(0.06, m * CARD.reliefFront - LAYOUT.lake.depth);
 }
 export const LAKE_LEVEL = lakeLevel; // height of the water above the front plane
 

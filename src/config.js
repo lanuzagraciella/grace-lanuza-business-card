@@ -4,11 +4,11 @@ export const CONFIG = {
   handle: '@grace',
   links: {
     instagram: 'https://instagram.com/',
-    website: 'https://serifsspace.vercel.app/',
+    website: 'https://grace-lanuza-business-card.vercel.app/',
     linkedin: 'https://www.linkedin.com/',
   },
   // The QR code on the back of the card points here
-  qrUrl: 'https://serifsspace.vercel.app',
+  qrUrl: 'https://grace-lanuza-business-card.vercel.app',
 };
 
 // Card dimensions (world units). Business-card ratio 3.5 : 2

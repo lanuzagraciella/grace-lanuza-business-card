@@ -4,11 +4,11 @@ const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigat
 export const CONFIG = {
   name: 'Grace',
   links: {
-    instagram: 'https://instagram.com/',
-    website: 'https://grace-lanuza-business-card.vercel.app/',
-    linkedin: 'https://www.linkedin.com/',
+    instagram: 'https://www.instagram.com/goserif/',
+    website: 'https://canva.link/grace-lanuza-portfolio-2026-2027-pptx',
+    linkedin: 'https://www.linkedin.com/in/graciella-lanuza/',
   },
-  qrUrl: 'https://grace-lanuza-business-card.vercel.app', // the flower QR on the back
+  qrUrl: 'https://canva.link/grace-lanuza-portfolio-2026-2027-pptx', // the flower QR on the back
 };
 
 export const MOBILE = mobile;

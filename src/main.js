@@ -35,7 +35,10 @@ const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.004, 
 const root = new THREE.Group();     // the slow breathing bob
 const card = new THREE.Group();     // what the viewer turns
 root.add(card);
-scene.add(root);
+// on a portrait screen the card turns a quarter so it fills the screen lengthwise
+const turn = new THREE.Group();
+turn.add(root);
+scene.add(turn);
 // three's lights, for the balloon only — the sun turns with the card like the rest
 scene.add(new THREE.HemisphereLight(0xdfe6f0, 0x5c6340, 1.1));
 const sunLight = new THREE.DirectionalLight(0xffe9a8, 2.2);
@@ -151,7 +154,7 @@ async function build() {
       fe.to = [seat.x, seat.y];
       fe.look = seat.z - (CARD.T / 2 + heightAt('front', seat.x, seat.y)) + 0.015;
       fe.az = THREE.MathUtils.radToDeg(Math.atan2(LAKE.y - pick.y, LAKE.x - pick.x)) - 25;
-      fe.elev = 8; fe.dist = 0.24; fe.noClear = true;
+      fe.elev = 10; fe.dist = 0.38; fe.noClear = true;
     }
   }
   const koi = buildKoi();
@@ -212,10 +215,12 @@ function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const portrait = camera.aspect < 1;
-  const frac = portrait ? 0.82 : 0.55;
-  const fitW = CARD.W / frac / 2 / (t * camera.aspect);
-  const fitH = CARD.H / (portrait ? 0.68 : 0.62) / 2 / t;
+  const portrait = camera.aspect < 0.9;
+  turn.rotation.z = portrait ? -Math.PI / 2 : 0;
+  // on screen the card is W × H in landscape, H × W once turned for portrait
+  const sw = portrait ? CARD.H : CARD.W, sh = portrait ? CARD.W : CARD.H;
+  const fitW = sw / (portrait ? 0.74 : 0.55) / 2 / (t * camera.aspect);
+  const fitH = sh / (portrait ? 0.6 : 0.62) / 2 / t;
   camera.userData.fit = Math.max(fitW, fitH);
   camera.updateProjectionMatrix();
 }
@@ -232,9 +237,12 @@ let pinch0 = 0, zoom0 = 1;
 const qTmp = new THREE.Quaternion(), AX = new THREE.Vector3(1, 0, 0), AY = new THREE.Vector3(0, 1, 0);
 card.quaternion.setFromEuler(new THREE.Euler(-0.85, 0.3, 0.05));     // watch it grow from a low three-quarter view
 
+const axTmp = new THREE.Vector3(), turnInv = new THREE.Quaternion();
 function rotateBy(dx, dy) {
-  qTmp.setFromAxisAngle(AY, dx * 0.0085); card.quaternion.premultiply(qTmp);
-  qTmp.setFromAxisAngle(AX, dy * 0.0085); card.quaternion.premultiply(qTmp);
+  // drag directions are on the screen; express them in the (possibly turned) card's parent frame
+  turnInv.copy(turn.quaternion).invert();
+  qTmp.setFromAxisAngle(axTmp.copy(AY).applyQuaternion(turnInv), dx * 0.0085); card.quaternion.premultiply(qTmp);
+  qTmp.setFromAxisAngle(axTmp.copy(AX).applyQuaternion(turnInv), dy * 0.0085); card.quaternion.premultiply(qTmp);
 }
 canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId);

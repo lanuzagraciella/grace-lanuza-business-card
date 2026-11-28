@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { LIGHT_GLSL, litMaterial } from './light.js';
 
-const S = 0.032;   // sitting height in card units — tiny beside the trees
+const S = 0.065;   // sitting height in card units: small beside the trees, but easy to spot
 const D = (h) => new THREE.Color(h).convertLinearToSRGB();
 const RUSSET = D('#b4552a'), DARKR = D('#7a3416'), BELLY = D('#efe1c8'), TUFT = D('#5e2610'),
   TAILC = D('#a5481f'), EYE = D('#120c0a'), NOSE = D('#3a221a');
@@ -169,7 +169,7 @@ export function buildSquirrel(tree, toward) {
 
   // ── the route: out along branch A ↔ in to the trunk, round it, out along branch B ──
   const up = tree.up.clone().normalize();
-  const f = 0.52;                                           // a good way up, where the branches still reach out
+  const f = 0.42;                                           // where the branches are long and open
   const zOn = tree.h * (0.14 + 0.76 * f);
   const reach = (tree.cr / 2) * (1 - 0.8 * f);
   const trunkAt = tree.base.clone().addScaledVector(up, zOn);
@@ -178,8 +178,8 @@ export function buildSquirrel(tree, toward) {
   const dirB = dirA.clone().applyAxisAngle(up, 1.9);
   const droop = Math.tan(THREE.MathUtils.degToRad(16));
   // the branches droop; sit on top of the needles, a little above the branch line
-  const along = (dir, d) => trunkAt.clone().addScaledVector(dir, d).addScaledVector(up, -droop * d + 0.012);
-  const pts = [along(dirA, reach * 0.95), along(dirA, reach * 0.35), along(dirA, 0.03)];
+  const along = (dir, d) => trunkAt.clone().addScaledVector(dir, d).addScaledVector(up, -droop * d + 0.02);
+  const pts = [along(dirA, reach * 1.05), along(dirA, reach * 0.35), along(dirA, 0.03)];
   for (let i = 1; i < 6; i++) pts.push(trunkAt.clone().addScaledVector(dirA.clone().applyAxisAngle(up, 1.9 * i / 6), 0.03).addScaledVector(up, 0.012 + 0.006 * Math.sin(Math.PI * i / 6)));
   pts.push(along(dirB, 0.03), along(dirB, reach * 0.35), along(dirB, reach * 0.9));
   const route = new THREE.CatmullRomCurve3(pts);
@@ -206,7 +206,7 @@ export function buildSquirrel(tree, toward) {
     else fwd.copy(s < 0.5 ? dirA : dirB);
     flat(fwd);
     side.crossVectors(up, fwd).normalize();
-    if (run) pos.addScaledVector(up, Math.abs(Math.sin(t * 17)) * 0.004);   // bounding
+    if (run) pos.addScaledVector(up, Math.abs(Math.sin(t * 17)) * 0.008);   // bounding
     m.makeBasis(fwd, side, up).setPosition(pos);
     m.multiply(new THREE.Matrix4().makeRotationZ(run ? 0 : Math.sin(t * 0.7) * 0.25));   // glances about while sitting
     mesh.matrix.copy(m);

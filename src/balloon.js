@@ -137,6 +137,7 @@ export function buildBalloon() {
   const basketLocal = new THREE.Vector3(0, -0.4 * scale, 0);
 
   const tmp = new THREE.Vector3();
+  const center = new THREE.Vector3();   // the envelope's middle, card-local
   function update(t, lift = 1) {
     holder.visible = lift > 0.001;
     balloon.scale.setScalar(scale * Math.min(1, lift * 1.6));
@@ -148,6 +149,7 @@ export function buildBalloon() {
     balloon.position.set(rest.x + sx * lift, pegPos.z + alt + sz * lift, -(rest.y + sy * lift));
     balloon.rotation.z = -sx * 0.6;
     balloon.rotation.x = sy * 0.5;
+    center.set(balloon.position.x, -balloon.position.z, balloon.position.y + 0.65 * balloon.scale.x);
     // basket in card-local coords
     balloon.updateMatrix();
     tmp.copy(basketLocal).applyMatrix4(balloon.matrix);
@@ -162,5 +164,5 @@ export function buildBalloon() {
   }
   update(0);
 
-  return { group: holder, update, pickables: [env, basket] };
+  return { group: holder, update, center, pickables: [env, basket] };
 }

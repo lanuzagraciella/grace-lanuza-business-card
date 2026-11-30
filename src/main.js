@@ -15,6 +15,8 @@ import { buildClouds } from './clouds.js';
 import { buildFawn } from './deer.js';
 import { buildKoi } from './koi.js';
 import { buildSquirrel } from './squirrel.js';
+import { buildButterfly } from './butterfly.js';
+import { buildBirds } from './birds.js';
 import { LAKE } from './terrain.js';
 
 const params = new URLSearchParams(location.search);
@@ -47,7 +49,7 @@ card.add(sunLight, sunLight.target);
 
 const shadow = new SunShadow(renderer);
 const stages = {};
-let lake, balloon, clouds, squirrel;
+let lake, balloon, clouds, squirrel, butterfly, birds;
 const hitTargets = [];
 const reflectHide = [];
 
@@ -161,9 +163,19 @@ async function build() {
   lake.add(koi);
   reflectHide.push(koi);
 
+  // a butterfly hopping between the front's flowers
+  butterfly = buildButterfly(flowers.list.filter((f) => f.s > 0), forests.spots.filter((t) => t.face === 'front'));
+  card.add(butterfly.mesh);
+  castsShadow(butterfly.mesh, shadow);
+  stages.butterfly = butterfly.mesh;
+
   // 5 — the balloon and the clouds
   balloon = buildBalloon();
   card.add(balloon.group);
+  birds = buildBirds();
+  card.add(birds.mesh);
+  castsShadow(birds.mesh, shadow);
+  stages.birds = birds.mesh;
   clouds = buildClouds();
   card.add(clouds.group);
 
@@ -423,6 +435,8 @@ function frame() {
   balloon?.update(t, ready ? ease('balloon', introT) : 0);
   clouds?.update(t, ready ? ease('clouds', introT) : 0);
   squirrel?.update(t, ready ? ease('forests', introT) : 0);
+  if (butterfly && !butterfly.mesh.userData.forceHide) butterfly.update(params.has('bft') ? +params.get('bft') : t, ready ? ease('flowers', introT) : 0);
+  if (birds && balloon && !birds.mesh.userData.forceHide) birds.update(balloon.center, ready ? ease('balloon', introT) : 0);
   if (lake) lake.visible = rise.value > 0.98;
 
   // the sun shines on whichever face you're looking at; it swings over as the card turns
